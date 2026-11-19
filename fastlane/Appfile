@@ -1,0 +1,3 @@
+app_identifier("pt.lumaragency.stocklumar") # O package name da sua aplicação Android
+json_key_file(ENV["GOOGLE_PLAY_JSON_KEY_FILE"] || "./play-store-credentials.json") # Chave da Google Play Console
+package_name("pt.lumaragency.stocklumar")

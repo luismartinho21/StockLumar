@@ -1,0 +1,46 @@
+default_platform(:android)
+
+platform :android do
+  desc "Executa o Android Lint e testes unitários antes de qualquer deploy"
+  lane :test do
+    gradle(task: "lint")
+    gradle(task: "test")
+  end
+
+  desc "Compila o Android App Bundle (.aab) assinado para a Google Play Store"
+  lane :build_bundle do
+    gradle(
+      task: "bundle",
+      build_type: "Release",
+      properties: {
+        "android.injected.signing.store.file" => ENV["KEYSTORE_FILE"],
+        "android.injected.signing.store.password" => ENV["KEYSTORE_PASSWORD"],
+        "android.injected.signing.key.alias" => ENV["KEY_ALIAS"],
+        "android.injected.signing.key.password" => ENV["KEY_PASSWORD"],
+      }
+    )
+  end
+
+  desc "Envia a nova versão compilada diretamente para os Testes Internos da Google Play"
+  lane :deploy_internal do
+    test
+    build_bundle
+    upload_to_play_store(
+      track: "internal",
+      release_status: "draft",
+      skip_upload_metadata: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true
+    )
+  end
+
+  desc "Tira screenshots automatizados nos dispositivos e envia com metadados para produção"
+  lane :deploy_production do
+    test
+    build_bundle
+    upload_to_play_store(
+      track: "production",
+      release_status: "completed"
+    )
+  end
+end
