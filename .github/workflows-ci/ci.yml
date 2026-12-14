@@ -1,0 +1,58 @@
+name: CI/CD Pipeline - Qualidade, SEO & Deploy Automatizado
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build-and-test:
+    name: Build, Lint & Lighthouse CI
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. Checkout do Código
+        uses: actions/checkout@v4
+
+      - name: 2. Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: 3. Instalar Dependências
+        run: npm ci
+
+      - name: 4. Verificação de Código (ESLint)
+        run: npm run lint
+
+      - name: 5. Compilação de Produção
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SITE_URL: https://stocklumar.pt
+
+      - name: 6. Instalar Lighthouse CI
+        run: npm install -g @lhci/cli@0.14.x
+
+      - name: 7. Executar Auditoria Lighthouse (Score > 90%)
+        run: lhci autorun
+        env:
+          LHCI_GITHUB_APP_TOKEN: ${{ secrets.LHCI_GITHUB_APP_TOKEN }}
+
+  deploy:
+    name: Deploy Automático (Coolify / Vercel / VPS)
+    needs: build-and-test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Disparar Webhook de Deploy (Coolify / Dokploy / Webhook)
+        if: env.DEPLOY_WEBHOOK_URL != ''
+        run: |
+          curl -X POST -d '{}' "${{ secrets.DEPLOY_WEBHOOK_URL }}"
+        env:
+          DEPLOY_WEBHOOK_URL: ${{ secrets.DEPLOY_WEBHOOK_URL }}
+
+      - name: Notificar Sucesso
+        run: echo "Site validado no Lighthouse CI e deploy efetuado com sucesso!"

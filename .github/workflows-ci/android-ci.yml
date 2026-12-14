@@ -1,0 +1,70 @@
+name: Android App CI/CD - Compilação & Google Play Release
+
+on:
+  push:
+    tags:
+      - 'v*' # Dispara automaticamente ao criar tags como v1.0.0, v1.0.1
+    branches:
+      - 'release/**'
+
+jobs:
+  build-and-release-android:
+    name: Build AAB, Lint & Upload Google Play
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. Checkout do Repositório
+        uses: actions/checkout@v4
+
+      - name: 2. Configurar Java JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: 3. Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: 4. Configurar Ruby & Fastlane
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.2'
+          bundler-cache: true
+
+      - name: 5. Instalar Fastlane
+        run: gem install fastlane --no-document
+
+      - name: 6. Restaurar Keystore de Assinatura a partir dos Secrets
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > android-release.keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+
+      - name: 7. Restaurar Chave JSON da Google Play Console
+        if: env.PLAY_STORE_JSON_KEY != ''
+        run: |
+          echo "${{ secrets.PLAY_STORE_JSON_KEY }}" > play-store-credentials.json
+        env:
+          PLAY_STORE_JSON_KEY: ${{ secrets.PLAY_STORE_JSON_KEY }}
+
+      - name: 8. Executar Fastlane (Lint, Compilação e Envio para Testes Internos)
+        if: env.PLAY_STORE_JSON_KEY != ''
+        run: |
+          bundle exec fastlane android deploy_internal
+        env:
+          KEYSTORE_FILE: ../android-release.keystore
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          GOOGLE_PLAY_JSON_KEY_FILE: ../play-store-credentials.json
+
+      - name: 9. Publicar Artefacto (.apk / .aab) no GitHub Releases
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: |
+            android/app/build/outputs/bundle/release/*.aab
+            android/app/build/outputs/apk/release/*.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
