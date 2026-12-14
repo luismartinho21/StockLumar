@@ -29,9 +29,13 @@ import { exportItemsToExcel, generateTemplateExcel, parseExcelFile } from '@/lib
 interface FloorPlanViewProps {
   floorPlans: FloorPlan[];
   items: Item[];
-  onRefreshData: () => Promise<void>;
+  onRefreshData: () => void;
   onShowQrCode: (item: Item) => void;
   onEditItem: (item: Item) => void;
+  onSavePositions: (updates: { itemId: string; floorPlanId: string; positionX: number; positionY: number; zone?: string }[]) => void;
+  onCreatePlan: (plan: { name: string; description: string; imageUrl: string }) => string;
+  onDeletePlan: (id: string) => void;
+  onImportExcel: (parsedItems: Partial<Item>[]) => { added: number; updated: number };
   selectedItemId?: string;
 }
 
@@ -41,6 +45,10 @@ export default function FloorPlanView({
   onRefreshData,
   onShowQrCode,
   onEditItem,
+  onSavePositions,
+  onCreatePlan,
+  onDeletePlan,
+  onImportExcel,
   selectedItemId,
 }: FloorPlanViewProps) {
   const [activePlanId, setActivePlanId] = useState<string>(floorPlans[0]?.id || '');
@@ -118,7 +126,7 @@ export default function FloorPlanView({
     }));
   };
 
-  // Guardar posições alteradas no servidor
+  // Guardar posições alteradas
   const handleSavePositions = async () => {
     try {
       setIsSavingPositions(true);
@@ -129,21 +137,10 @@ export default function FloorPlanView({
         positionY: pos.y,
         zone: pos.zone,
       }));
-
-      const res = await fetch('/api/items/batch-positions', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ updates }),
-      });
-
-      const data = await res.json();
-      if (data.success) {
-        setDraftPositions({});
-        setIsEditMode(false);
-        await onRefreshData();
-      } else {
-        alert(data.error || 'Erro ao guardar posições.');
-      }
+      onSavePositions(updates);
+      setDraftPositions({});
+      setIsEditMode(false);
+      onRefreshData();
     } catch (err) {
       console.error('Erro ao guardar posições:', err);
     } finally {
@@ -176,27 +173,17 @@ export default function FloorPlanView({
 
     try {
       setIsSavingPlan(true);
-      const res = await fetch('/api/floor-plans', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: newPlanName.trim(),
-          description: newPlanDesc.trim(),
-          imageUrl: newPlanImage,
-        }),
+      const newId = onCreatePlan({
+        name: newPlanName.trim(),
+        description: newPlanDesc.trim(),
+        imageUrl: newPlanImage,
       });
-
-      const data = await res.json();
-      if (data.success) {
-        setIsNewPlanModalOpen(false);
-        setNewPlanName('');
-        setNewPlanDesc('');
-        setNewPlanImage('');
-        await onRefreshData();
-        setActivePlanId(data.data.id);
-      } else {
-        alert(data.error || 'Erro ao criar planta.');
-      }
+      setIsNewPlanModalOpen(false);
+      setNewPlanName('');
+      setNewPlanDesc('');
+      setNewPlanImage('');
+      onRefreshData();
+      setActivePlanId(newId);
     } catch (err) {
       console.error('Erro ao criar planta:', err);
     } finally {
@@ -207,16 +194,9 @@ export default function FloorPlanView({
   const handleDeleteCurrentPlan = async () => {
     if (!currentPlan) return;
     if (confirm(`Tem a certeza que deseja eliminar a planta "${currentPlan.name}"? Os artigos passarão para não-mapeados.`)) {
-      try {
-        const res = await fetch(`/api/floor-plans/${currentPlan.id}`, { method: 'DELETE' });
-        const data = await res.json();
-        if (data.success) {
-          await onRefreshData();
-          setActivePlanId(floorPlans[0]?.id || '');
-        }
-      } catch (err) {
-        console.error('Erro ao eliminar planta:', err);
-      }
+      onDeletePlan(currentPlan.id);
+      onRefreshData();
+      setActivePlanId(floorPlans[0]?.id || '');
     }
   };
 
@@ -239,21 +219,11 @@ export default function FloorPlanView({
   const handleConfirmExcelImport = async () => {
     try {
       setIsImportingExcel(true);
-      const res = await fetch('/api/items/import-excel', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: excelParsedItems }),
-      });
-
-      const data = await res.json();
-      if (data.success) {
-        setIsExcelPreviewOpen(false);
-        setExcelParsedItems([]);
-        alert(`Importação concluída com sucesso! ${data.added} novos artigos adicionados, ${data.updated} atualizados.`);
-        await onRefreshData();
-      } else {
-        alert(data.error || 'Erro ao importar artigos.');
-      }
+      const result = onImportExcel(excelParsedItems);
+      setIsExcelPreviewOpen(false);
+      setExcelParsedItems([]);
+      alert(`Importação concluída com sucesso! ${result.added} novos artigos adicionados, ${result.updated} atualizados.`);
+      onRefreshData();
     } catch (err) {
       console.error('Erro ao importar Excel:', err);
     } finally {
